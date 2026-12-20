@@ -1,0 +1,618 @@
+<!-- Toast Notifications -->
+<div class="toast-container" aria-live="polite">
+  @for (t of toasts(); track t.id) {
+    <div class="toast">
+      <span [class]="t.isError ? 'toast-err' : 'toast-ok'">{{ t.isError ? '!' : '✓' }}</span>
+      <span>{{ t.message }}</span>
+    </div>
+  }
+</div>
+
+<!-- ===================================================================== -->
+<!-- 1. HEADER (Single Row, Clean Brutalist)                               -->
+<!-- ===================================================================== -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <h1 class="wordmark">CREDEX</h1>
+      <p class="brand-sub">SME Credit Risk &amp; Deterministic Macro Stress-Testing Workspace</p>
+    </div>
+
+    <div class="topbar-actions">
+      <select
+        class="header-select"
+        [ngModel]="selectedSectorFilter()"
+        (ngModelChange)="selectedSectorFilter.set($event)"
+        aria-label="Portfolio sector selector"
+      >
+        <option value="ALL">All Sectors ({{ portfolio()?.borrowers?.length ?? 0 }})</option>
+        @for (sec of availableSectors(); track sec) {
+          <option [value]="sec">{{ sec }}</option>
+        }
+      </select>
+
+      <button type="button" class="header-btn" (click)="openPdfDrawer()">
+        Ingest Borrower PDF
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- ===================================================================== -->
+<!-- 2. TAB BAR                                                            -->
+<!-- ===================================================================== -->
+<nav class="tabbar" aria-label="Workspace views">
+  <div class="tabbar-inner">
+    <button
+      type="button"
+      class="tab-btn"
+      [class.active]="activeTab() === 'overview'"
+      (click)="activeTab.set('overview')"
+    >
+      OVERVIEW &amp; STRESS
+    </button>
+    <button
+      type="button"
+      class="tab-btn"
+      [class.active]="activeTab() === 'ledger'"
+      (click)="activeTab.set('ledger')"
+    >
+      EXPOSURE LEDGER
+    </button>
+  </div>
+</nav>
+
+<!-- ===================================================================== -->
+<!-- 3. SCREEN 1 / TAB 1 — SINGLE-VIEWPORT DASHBOARD                       -->
+<!-- ===================================================================== -->
+@if (activeTab() === 'overview') {
+  <main class="workspace overview-viewport">
+    @if (apiError()) {
+      <div class="error-banner" role="alert">
+        <span>{{ apiError() }}</span>
+        <button type="button" class="btn-brutal btn-outline btn-sm" (click)="refreshPortfolio()">Retry</button>
+      </div>
+    }
+
+    <!-- Compact 4-Card KPI Strip (label + value + 1 pill max) -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Total EAD</span>
+          <span class="pill pill-neutral">{{ portfolio()?.borrowers?.length ?? 0 }} Borrowers</span>
+        </div>
+        <div class="kpi-value tabular-nums">{{ formatINR(portfolio()?.totalEad ?? 0) }}</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Baseline EL</span>
+          <span class="pill pill-neutral">{{ baselineElPct() }}</span>
+        </div>
+        <div class="kpi-value tabular-nums">{{ formatINR(portfolio()?.baselineExpectedLoss ?? 0) }}</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Stressed EL</span>
+          <span class="pill" [class]="deltaBadgeClass()">
+            {{ (portfolio()?.expectedLossDeltaPct ?? 0) >= 0 ? '+' : '' }}{{ (portfolio()?.expectedLossDeltaPct ?? 0).toFixed(1) }}%
+          </span>
+        </div>
+        <div class="kpi-value kpi-value-risk tabular-nums">{{ formatINR(portfolio()?.stressedExpectedLoss ?? 0) }}</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">High-Risk</span>
+          <span class="pill pill-high">High Tier</span>
+        </div>
+        <div class="kpi-value tabular-nums">{{ portfolio()?.highRiskBorrowerCount ?? 0 }}</div>
+      </div>
+    </section>
+
+    <!-- Split Grid: Left (~68%) Side-by-Side ECharts | Right (~32%) Stress Simulator -->
+    <section class="overview-grid">
+      <div class="charts-pair">
+        <div class="card chart-card">
+          <div class="card-head">
+            <h2>Baseline vs. Stressed EL</h2>
+            <div class="legend-row">
+              <span><span class="legend-dot" style="background: #161616;"></span>Base</span>
+              <span><span class="legend-dot" style="background: #da1e28;"></span>Stress</span>
+            </div>
+          </div>
+          <app-echart [option]="barChartOption()" height="380px" (chartClick)="onBarChartClick($event)" />
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-head">
+            <h2>Risk Concentration Matrix</h2>
+            <div class="legend-row">
+              <span class="pill pill-low">L</span>
+              <span class="pill pill-mod">M</span>
+              <span class="pill pill-high">H</span>
+            </div>
+          </div>
+          <app-echart [option]="scatterChartOption()" height="380px" (chartClick)="onScatterChartClick($event)" />
+        </div>
+      </div>
+
+      <!-- Macro Stress Simulator -->
+      <aside class="card sim-panel">
+        <div class="sim-header">
+          <h2>Macro Stress Simulator</h2>
+          <button type="button" class="btn-link" style="display: inline-flex; align-items: center; gap: 5px;" (click)="applyPreset('baseline')" aria-label="Reset stress parameters">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
+              <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9L2.5 5.7" />
+              <path d="M2.5 2.5v3.2h3.2" />
+            </svg>
+            <span>Reset</span>
+          </button>
+        </div>
+
+        <div class="preset-grid">
+          <button type="button" class="preset-btn" [class.active]="activePreset() === 'baseline'" (click)="applyPreset('baseline')">
+            Baseline
+          </button>
+          <button type="button" class="preset-btn" [class.active]="activePreset() === 'repo'" (click)="applyPreset('repo')">
+            +200 bps Hike
+          </button>
+          <button type="button" class="preset-btn" [class.active]="activePreset() === 'receivable'" (click)="applyPreset('receivable')">
+            Delay +20%
+          </button>
+          <button type="button" class="preset-btn" [class.active]="activePreset() === 'severe'" (click)="applyPreset('severe')">
+            Severe Shock
+          </button>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-row">
+            <div class="slider-top">
+              <span>Interest Rate Shock</span>
+              <span class="slider-val tabular-nums">+{{ stress.interestRateShockBps }} bps</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="400"
+              step="25"
+              [(ngModel)]="stress.interestRateShockBps"
+              (ngModelChange)="onSliderInput()"
+              aria-label="Interest Rate Shock in basis points"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top">
+              <span>Receivable Delay</span>
+              <span class="slider-val tabular-nums">{{ (stress.receivableDelayFactor * 100).toFixed(0) }}%</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="0.6"
+              step="0.05"
+              [(ngModel)]="stress.receivableDelayFactor"
+              (ngModelChange)="onSliderInput()"
+              aria-label="Receivable Delay Factor"
+            />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top">
+              <span>Collateral Haircut</span>
+              <span class="slider-val tabular-nums">
+                {{ stress.collateralHaircutOverride < 0 ? 'Default' : (stress.collateralHaircutOverride * 100).toFixed(0) + '%' }}
+              </span>
+            </div>
+            <input
+              type="range"
+              min="-0.05"
+              max="0.80"
+              step="0.05"
+              [(ngModel)]="stress.collateralHaircutOverride"
+              (ngModelChange)="onSliderInput()"
+              aria-label="Collateral Haircut Override"
+            />
+          </div>
+        </div>
+
+        <div class="grounding-section">
+          <input
+            type="text"
+            class="input-brutal"
+            [(ngModel)]="macroSector"
+            placeholder="Sector (e.g. Auto Parts)"
+            aria-label="Sector for macro grounding"
+          />
+
+          <button type="button" class="btn-brutal btn-outline btn-full" (click)="fetchMacroHeadwinds()" [disabled]="macroLoading() || !macroSector.trim()">
+            {{ macroLoading() ? 'Fetching Headwinds...' : 'Fetch Live Sector Headwinds' }}
+          </button>
+
+          @if (macroBrief(); as m) {
+            <div class="macro-box">
+              <p class="macro-summary">{{ m.summary }}</p>
+              <div class="macro-suggested">
+                +{{ m.suggestedStress.interestRateShockBps }} bps &bull;
+                {{ (m.suggestedStress.receivableDelayFactor * 100).toFixed(0) }}% delay &bull;
+                {{ m.suggestedStress.collateralHaircutOverride < 0 ? 'default' : (m.suggestedStress.collateralHaircutOverride * 100).toFixed(0) + '%' }} haircut
+              </div>
+              <button type="button" class="btn-brutal btn-sm btn-full" (click)="applySuggestedStress(m.suggestedStress)">
+                Apply Suggested Stress
+              </button>
+            </div>
+          }
+        </div>
+      </aside>
+    </section>
+  </main>
+}
+
+<!-- ===================================================================== -->
+<!-- 4. SCREEN 2 / TAB 2 — PORTFOLIO EXPOSURE LEDGER                       -->
+<!-- ===================================================================== -->
+@if (activeTab() === 'ledger') {
+  <main class="workspace">
+    @if (apiError()) {
+      <div class="error-banner" role="alert">
+        <span>{{ apiError() }}</span>
+        <button type="button" class="btn-brutal btn-outline btn-sm" (click)="refreshPortfolio()">Retry</button>
+      </div>
+    }
+
+    <section class="ledger-card">
+      <div class="ledger-head">
+        <h2>Portfolio Exposure Ledger ({{ filteredBorrowers().length }})</h2>
+        <input
+          type="text"
+          class="input-brutal ledger-search"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+          placeholder="Filter borrower or sector..."
+          aria-label="Filter borrower or sector"
+        />
+      </div>
+
+      <div class="table-scroll">
+        <table class="ledger">
+          <thead>
+            <tr>
+              <th (click)="sortBy('borrowerName')">Borrower {{ sortGlyph('borrowerName') }}</th>
+              <th (click)="sortBy('sector')">Sector {{ sortGlyph('sector') }}</th>
+              <th class="num" (click)="sortBy('stressedEad')">EAD (&#8377;) {{ sortGlyph('stressedEad') }}</th>
+              <th class="num" (click)="sortBy('stressedPd')">Stressed PD {{ sortGlyph('stressedPd') }}</th>
+              <th class="num" (click)="sortBy('stressedLgd')">Stressed LGD {{ sortGlyph('stressedLgd') }}</th>
+              <th class="num" (click)="sortBy('expectedLoss')">Baseline EL {{ sortGlyph('expectedLoss') }}</th>
+              <th class="num" (click)="sortBy('stressedExpectedLoss')">Stressed EL {{ sortGlyph('stressedExpectedLoss') }}</th>
+              <th class="center" (click)="sortBy('riskTier')">Risk Tier {{ sortGlyph('riskTier') }}</th>
+              <th class="num">Inspect</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (filteredBorrowers().length === 0) {
+              <tr>
+                <td colspan="9" class="empty-row">
+                  {{ loading() ? 'Loading portfolio...' : 'No borrowers match your current filter.' }}
+                </td>
+              </tr>
+            } @else {
+              @for (b of filteredBorrowers(); track b.id) {
+                <tr (click)="openCopilotDrawer(b.id)">
+                  <td>
+                    <div class="borrower-name">{{ b.borrowerName }}</div>
+                    <div class="borrower-id">{{ b.id }}</div>
+                  </td>
+                  <td style="font-size: 12px; color: #475569;">{{ b.sector }}</td>
+                  <td class="num font-mono tabular-nums">{{ formatINR(b.stressedEad) }}</td>
+                  <td class="num font-mono tabular-nums" [class.text-risk]="b.stressedPd > 0.10">
+                    {{ (b.stressedPd * 100).toFixed(1) }}%
+                  </td>
+                  <td class="num font-mono tabular-nums">{{ (b.stressedLgd * 100).toFixed(1) }}%</td>
+                  <td class="num font-mono tabular-nums" style="color: #475569;">{{ formatINR(b.expectedLoss) }}</td>
+                  <td class="num font-mono tabular-nums" [class.text-risk]="b.stressedExpectedLoss > b.expectedLoss + 1">
+                    {{ formatINR(b.stressedExpectedLoss) }}
+                  </td>
+                  <td class="center">
+                    <span class="pill" [class]="tierBadgeClass(b.riskTier)">{{ b.riskTier }}</span>
+                  </td>
+                  <td class="num">
+                    <button
+                      type="button"
+                      class="btn-brutal btn-outline btn-sm font-mono"
+                      (click)="$event.stopPropagation(); openCopilotDrawer(b.id)"
+                    >
+                      Open &rarr;
+                    </button>
+                  </td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+}
+
+<!-- ===================================================================== -->
+<!-- DRAWER 1: PDF INGESTION DRAWER (REAL UPLOAD + DTO PREVIEW)            -->
+<!-- ===================================================================== -->
+<div class="backdrop" [class.open]="pdfDrawerOpen()" (click)="closePdfDrawer()"></div>
+<aside class="drawer" [class.open]="pdfDrawerOpen()" aria-label="PDF Ingestion Drawer">
+  <div class="drawer-header">
+    <div class="drawer-header-row">
+      <div>
+        <h2>Ingest Borrower Packet</h2>
+        <p>Upload a borrower PDF to extract financial signals and calculate credit risk</p>
+      </div>
+      <button type="button" class="icon-btn" (click)="closePdfDrawer()" aria-label="Close PDF drawer">&times;</button>
+    </div>
+  </div>
+
+  <div class="drawer-body">
+    <div class="drawer-col">
+      <div class="kpi-top">
+        <span class="field-label" style="margin: 0;">Borrower Document</span>
+      </div>
+
+      <label
+        class="dropzone"
+        [class.drag-over]="dragOver()"
+        (dragover)="onDragOver($event)"
+        (dragleave)="dragOver.set(false)"
+        (drop)="onDrop($event)"
+      >
+        <input type="file" accept="application/pdf,.pdf" hidden (change)="onFileSelected($event)" />
+        <div class="dropzone-icon">PDF</div>
+        <div style="font-weight: 700; font-size: 13px;">
+          {{ selectedFileName() || 'Select or drop a borrower PDF' }}
+        </div>
+        <div style="font-size: 11px; color: #64748b;" class="font-mono">Max 25 MB</div>
+      </label>
+
+      @if (ingestLoading()) {
+        <div class="card chat-loading" style="width: 100%; justify-content: center; gap: 10px;" aria-live="polite">
+          <span class="brutal-loader" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </span>
+          <span class="font-mono" style="font-size: 12px; color: #334155;">Extracting financial signals &amp; scoring risk...</span>
+        </div>
+      }
+
+      @if (ingestError()) {
+        <div class="error-banner" role="alert">{{ ingestError() }}</div>
+      }
+
+      @if (lastIngested(); as ing) {
+        <div class="card" style="background: #ecfdf5; border-color: #064e3b;">
+          <div class="kpi-top" style="margin-bottom: 6px;">
+            <span class="pill pill-low">Scored</span>
+            <span class="font-mono" style="font-size: 11px; color: #064e3b;">{{ ing.borrowerId }}</span>
+          </div>
+          <div class="formula-strip">
+            <span>PD: {{ (ing.scored.pd * 100).toFixed(1) }}%</span>
+            <span>LGD: {{ (ing.scored.lgd * 100).toFixed(1) }}%</span>
+            <span>EAD: {{ formatINR(ing.scored.ead) }}</span>
+            <span class="formula-highlight">EL: {{ formatINR(ing.scored.expectedLoss) }}</span>
+          </div>
+        </div>
+      }
+    </div>
+
+    <div class="drawer-col">
+      <div class="kpi-top">
+        <span class="field-label" style="margin: 0;">Extracted Financials</span>
+        <button type="button" class="btn-brutal btn-outline btn-sm font-mono" (click)="showRawJson.set(!showRawJson())">
+          {{ showRawJson() ? 'Edit Fields' : '{ } JSON' }}
+        </button>
+      </div>
+
+      @if (!showRawJson()) {
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label">Borrower Name</label>
+            <input class="input-brutal" type="text" [(ngModel)]="draftSignals.borrowerName" placeholder="Entity name" />
+          </div>
+          <div>
+            <label class="field-label">Sector</label>
+            <input class="input-brutal" type="text" [(ngModel)]="draftSignals.sector" placeholder="Auto Parts" />
+          </div>
+          <div>
+            <label class="field-label">Monthly Cash Inflow (&#8377;)</label>
+            <input class="input-brutal font-mono" type="number" min="0" [(ngModel)]="draftSignals.monthlyCashInflow" />
+          </div>
+          <div>
+            <label class="field-label">Monthly Debt (&#8377;)</label>
+            <input class="input-brutal font-mono" type="number" min="0" [(ngModel)]="draftSignals.monthlyDebtObligation" />
+          </div>
+          <div>
+            <label class="field-label">Overdue Ratio (0–1)</label>
+            <input class="input-brutal font-mono" type="number" min="0" max="1" step="0.01" [(ngModel)]="draftSignals.overdueReceivablesRatio" />
+          </div>
+          <div>
+            <label class="field-label">Collateral Type</label>
+            <select class="input-brutal" [(ngModel)]="draftSignals.collateralType">
+              <option value="Property">Property</option>
+              <option value="Machinery">Machinery</option>
+              <option value="Receivables">Receivables</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Drawn Balance (&#8377;)</label>
+            <input class="input-brutal font-mono" type="number" min="0" [(ngModel)]="draftSignals.drawnBalance" />
+          </div>
+          <div>
+            <label class="field-label">Undrawn Limit (&#8377;)</label>
+            <input class="input-brutal font-mono" type="number" min="0" [(ngModel)]="draftSignals.undrawnCreditLimit" />
+          </div>
+          <div style="grid-column: span 2;">
+            <label class="field-label">Collateral Value (&#8377;)</label>
+            <input class="input-brutal font-mono" type="number" min="0" [(ngModel)]="draftSignals.collateralValue" />
+          </div>
+        </div>
+      } @else {
+        <pre class="json-pre">{{ draftSignals | json }}</pre>
+      }
+    </div>
+  </div>
+
+  <div class="drawer-footer">
+    <button type="button" class="btn-brutal btn-outline" (click)="closePdfDrawer()">Close</button>
+    @if (lastIngested()) {
+      <button type="button" class="btn-brutal btn-emerald" (click)="closePdfDrawer()">
+        Done (Saved to Portfolio)
+      </button>
+    } @else {
+      <button
+        type="button"
+        class="btn-brutal btn-emerald"
+        [disabled]="ingestLoading() || !draftSignals.borrowerName.trim()"
+        (click)="submitDraftBorrower()"
+      >
+        Add Borrower to Portfolio &rarr;
+      </button>
+    }
+  </div>
+</aside>
+
+<!-- ===================================================================== -->
+<!-- DRAWER 2: BORROWER DETAIL & GEMINI COPILOT DRAWER                     -->
+<!-- ===================================================================== -->
+<div class="backdrop" [class.open]="copilotDrawerOpen()" (click)="closeCopilotDrawer()"></div>
+<aside class="drawer" [class.open]="copilotDrawerOpen()" aria-label="Borrower Drilldown and Copilot Drawer">
+  @if (activeBorrower(); as b) {
+    <div class="drawer-header">
+      <div class="drawer-header-row">
+        <div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+            <h2>{{ b.borrowerName }}</h2>
+            <span class="pill pill-neutral">{{ b.sector }}</span>
+            <span class="pill" [class]="tierBadgeClass(b.riskTier)">{{ b.riskTier }}</span>
+          </div>
+          <p class="font-mono">{{ b.id }}</p>
+        </div>
+        <button type="button" class="icon-btn" (click)="closeCopilotDrawer()" aria-label="Close drilldown drawer">&times;</button>
+      </div>
+
+      <div class="formula-strip">
+        <span style="color: #94a3b8;">STRESSED AUDIT:</span>
+        <span class="formula-highlight">
+          EL ({{ formatINR(b.stressedExpectedLoss) }}) = PD ({{ (b.stressedPd * 100).toFixed(1) }}%) &times; LGD ({{ (b.stressedLgd * 100).toFixed(1) }}%) &times; EAD ({{ formatINR(b.stressedEad) }})
+        </span>
+      </div>
+    </div>
+
+    <div class="drawer-body">
+      <div class="drawer-col">
+        <div>
+          <span class="field-label">Risk Metrics</span>
+          <div class="signal-grid">
+            <div class="signal-tile">
+              <div class="signal-tile-label">PD (Base &rarr; Stressed)</div>
+              <div class="signal-tile-val tabular-nums">
+                {{ (b.pd * 100).toFixed(1) }}% &rarr;
+                <span [class.text-risk]="b.stressedPd > 0.10">{{ (b.stressedPd * 100).toFixed(1) }}%</span>
+              </div>
+            </div>
+            <div class="signal-tile">
+              <div class="signal-tile-label">LGD (Base &rarr; Stressed)</div>
+              <div class="signal-tile-val tabular-nums">
+                {{ (b.lgd * 100).toFixed(1) }}% &rarr; {{ (b.stressedLgd * 100).toFixed(1) }}%
+              </div>
+            </div>
+            <div class="signal-tile">
+              <div class="signal-tile-label">Baseline EL</div>
+              <div class="signal-tile-val tabular-nums">{{ formatINR(b.expectedLoss) }}</div>
+            </div>
+            <div class="signal-tile">
+              <div class="signal-tile-label">Stressed EL</div>
+              <div class="signal-tile-val tabular-nums text-risk">{{ formatINR(b.stressedExpectedLoss) }}</div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <span class="field-label">Extracted Signals</span>
+          <div class="signal-grid">
+            <div class="signal-tile">
+              <div class="signal-tile-label">Monthly Cash Inflow</div>
+              <div class="signal-tile-val tabular-nums">{{ formatINR(b.signals.monthlyCashInflow) }}</div>
+            </div>
+            <div class="signal-tile">
+              <div class="signal-tile-label">Monthly Debt</div>
+              <div class="signal-tile-val tabular-nums">{{ formatINR(b.signals.monthlyDebtObligation) }}</div>
+            </div>
+            <div class="signal-tile">
+              <div class="signal-tile-label">Trailing DSCR</div>
+              <div class="signal-tile-val tabular-nums" [class.text-risk]="borrowerDscr(b) < 1.25" [class.text-ok]="borrowerDscr(b) >= 1.25">
+                {{ borrowerDscr(b).toFixed(2) }}x
+              </div>
+            </div>
+            <div class="signal-tile">
+              <div class="signal-tile-label">Overdue Ratio</div>
+              <div class="signal-tile-val tabular-nums text-risk">{{ (b.signals.overdueReceivablesRatio * 100).toFixed(1) }}%</div>
+            </div>
+            <div class="signal-tile">
+              <div class="signal-tile-label">Drawn / Undrawn</div>
+              <div class="signal-tile-val tabular-nums" style="font-size: 12px;">
+                {{ formatLakhs(b.signals.drawnBalance) }} / {{ formatLakhs(b.signals.undrawnCreditLimit) }}
+              </div>
+            </div>
+            <div class="signal-tile">
+              <div class="signal-tile-label">Collateral ({{ b.signals.collateralType }})</div>
+              <div class="signal-tile-val tabular-nums">{{ formatINR(b.signals.collateralValue) }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chat-col">
+        <div class="chat-head">
+          <span><span class="status-dot"></span>Gemini Risk Copilot</span>
+        </div>
+
+        <div class="chat-feed">
+          @for (msg of chatMessages(); track msg.id) {
+            @if (msg.role === 'user') {
+              <div class="chat-msg-user">{{ msg.text }}</div>
+            } @else {
+              <div class="chat-msg-bot md-body" [innerHTML]="formatReply(msg.text)"></div>
+            }
+          }
+          @if (copilotLoading()) {
+            <div class="chat-msg-bot chat-loading" aria-live="polite" aria-label="Loading response">
+              <span class="brutal-loader" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </span>
+            </div>
+          }
+        </div>
+
+        @if (copilotSuggestions().length > 0) {
+          <div class="chat-chips">
+            @for (chip of copilotSuggestions(); track chip.label) {
+              <button type="button" class="chip-btn" [disabled]="copilotLoading()" (click)="sendQuickCopilot(chip.prompt)">
+                {{ chip.label }}
+              </button>
+            }
+          </div>
+        }
+
+        <form class="chat-form" (ngSubmit)="submitCopilot()">
+          <input
+            type="text"
+            class="input-brutal"
+            [(ngModel)]="copilotPrompt"
+            name="copilotPrompt"
+            placeholder="Ask copilot..."
+          />
+          <button type="submit" class="btn-brutal btn-sm" [disabled]="copilotLoading() || !copilotPrompt.trim()">
+            Send
+          </button>
+        </form>
+      </div>
+    </div>
+  }
+</aside>

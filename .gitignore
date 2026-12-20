@@ -11,9 +11,11 @@ src/Credex.Api/appsettings.Development.json
 .env
 .env.*
 !.env.example
+.neon
 secrets/
 
 # Angular / Node
+node_modules/
 src/credex-ui/node_modules/
 src/credex-ui/dist/
 src/credex-ui/.angular/
