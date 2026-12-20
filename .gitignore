@@ -1,0 +1,41 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.cache
+*.log
+
+# Local secrets & dev overrides
+src/Credex.Api/appsettings.Development.json
+.env
+.env.*
+!.env.example
+secrets/
+
+# Angular / Node
+src/credex-ui/node_modules/
+src/credex-ui/dist/
+src/credex-ui/.angular/
+npm-debug.log*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Eval & demo artifacts (optional local outputs)
+eval_report.json
+saved_responses/
+*.mp4
+*.webm
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.neon
+node_modules/

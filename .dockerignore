@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+**/bin
+**/obj
+**/.angular
+**/.git
+**/*.user
+appsettings.Development.json
